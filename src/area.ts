@@ -1,0 +1,583 @@
+import { JmaAreaMaster, toForecastOfficeCode } from "./jma.js";
+
+export interface ResolvedArea {
+  query: string;
+  officeCode: string;
+  forecastOfficeCode: string;
+  officeName: string;
+  class10Code: string;
+  class10Name: string;
+  class20Code?: string;
+  class20Name?: string;
+  matchedClass20Codes?: string[];
+  displayName: string;
+  note?: string;
+}
+
+export interface AreaSearchHit {
+  code: string;
+  name: string;
+  enName?: string;
+  level: "office" | "class10" | "class20";
+  officeCode: string;
+  officeName: string;
+  class10Code?: string;
+  class10Name?: string;
+}
+
+export class AreaNotFoundError extends Error {
+  readonly query: string;
+  constructor(query: string) {
+    super(`地域が見つかりません: "${query}" (list_areas または /v1/areas で検索してください)`);
+    this.name = "AreaNotFoundError";
+    this.query = query;
+  }
+}
+
+interface AliasTarget {
+  officeCode: string;
+  class10Code?: string;
+  class20Query?: string;
+  note?: string;
+}
+
+const HOKKAIDO_NOTE =
+  "北海道は8予報区に分かれます（代表: 石狩・空知・後志/札幌 016000）。旭川(012000)・函館(017000)・帯広/十勝(014030)・釧路(014100)・網走(013000)・室蘭(015000)・稚内(011000)も指定可。";
+
+const OKINAWA_NOTE =
+  "沖縄県は4予報区に分かれます（代表: 沖縄本島 471000）。大東島(472000)・宮古島(473000)・八重山/石垣(474000)も指定可。";
+
+// Normalized lowercase/kana/kanji aliases -> JMA codes
+const AREA_ALIASES: Record<string, AliasTarget> = {
+  // Multi-office regions
+  "北海道": { officeCode: "016000", class10Code: "016010", note: HOKKAIDO_NOTE },
+  hokkaido: { officeCode: "016000", class10Code: "016010", note: HOKKAIDO_NOTE },
+  "ほっかいどう": { officeCode: "016000", class10Code: "016010", note: HOKKAIDO_NOTE },
+  "沖縄": { officeCode: "471000", class10Code: "471010", note: OKINAWA_NOTE },
+  "沖縄県": { officeCode: "471000", class10Code: "471010", note: OKINAWA_NOTE },
+  okinawa: { officeCode: "471000", class10Code: "471010", note: OKINAWA_NOTE },
+  "おきなわ": { officeCode: "471000", class10Code: "471010", note: OKINAWA_NOTE },
+  "鹿児島": { officeCode: "460100", class10Code: "460010" },
+  "鹿児島県": { officeCode: "460100", class10Code: "460010" },
+  kagoshima: { officeCode: "460100", class10Code: "460010" },
+  "奄美": { officeCode: "460040", class10Code: "460040" },
+  "奄美地方": { officeCode: "460040", class10Code: "460040" },
+  amami: { officeCode: "460040", class10Code: "460040" },
+  "十勝": { officeCode: "014030", class10Code: "014030" },
+  tokachi: { officeCode: "014030", class10Code: "014030" },
+  "帯広": { officeCode: "014030", class10Code: "014030", class20Query: "帯広市" },
+  obihiro: { officeCode: "014030", class10Code: "014030", class20Query: "帯広市" },
+
+  // Major cities (romaji & Japanese shortcuts)
+  tokyo: { officeCode: "130000", class10Code: "130010" },
+  hiroshima: { officeCode: "340000", class10Code: "340010" },
+  osaka: { officeCode: "270000", class10Code: "270000" },
+  kyoto: { officeCode: "260000", class10Code: "260010" },
+  sapporo: { officeCode: "016000", class10Code: "016010", class20Query: "札幌市" },
+  "札幌": { officeCode: "016000", class10Code: "016010", class20Query: "札幌市" },
+  fukuoka: { officeCode: "400000", class10Code: "400010", class20Query: "福岡市" },
+  nagoya: { officeCode: "230000", class10Code: "230010", class20Query: "名古屋市" },
+  "名古屋": { officeCode: "230000", class10Code: "230010", class20Query: "名古屋市" },
+  yokohama: { officeCode: "140000", class10Code: "140010" },
+  "横浜": { officeCode: "140000", class10Code: "140010" },
+  sendai: { officeCode: "040000", class10Code: "040010" },
+  "仙台": { officeCode: "040000", class10Code: "040010" },
+  naha: { officeCode: "471000", class10Code: "471010", class20Query: "那覇市" },
+  "那覇": { officeCode: "471000", class10Code: "471010", class20Query: "那覇市" },
+  kobe: { officeCode: "280000", class10Code: "280010" },
+  "神戸": { officeCode: "280000", class10Code: "280010" },
+  kawasaki: { officeCode: "140000", class10Code: "140010", class20Query: "川崎市" },
+  saitama: { officeCode: "110000", class10Code: "110010" },
+  chiba: { officeCode: "120000", class10Code: "120010" },
+  shibuya: { officeCode: "130000", class10Code: "130010", class20Query: "渋谷区" },
+  taito: { officeCode: "130000", class10Code: "130010", class20Query: "台東区" },
+  shinjuku: { officeCode: "130000", class10Code: "130010", class20Query: "新宿区" },
+  hakodate: { officeCode: "017000", class10Code: "017010", class20Query: "函館市" },
+  "函館": { officeCode: "017000", class10Code: "017010", class20Query: "函館市" },
+  asahikawa: { officeCode: "012000", class10Code: "012010", class20Query: "旭川市" },
+  "旭川": { officeCode: "012000", class10Code: "012010", class20Query: "旭川市" },
+  kushiro: { officeCode: "014100", class10Code: "014020" },
+  ishigaki: { officeCode: "474000", class10Code: "474010", class20Query: "石垣市" },
+  "石垣": { officeCode: "474000", class10Code: "474010", class20Query: "石垣市" },
+  miyakojima: { officeCode: "473000", class10Code: "473000", class20Query: "宮古島市" },
+  "宮古島": { officeCode: "473000", class10Code: "473000", class20Query: "宮古島市" },
+  kanazawa: { officeCode: "170000", class10Code: "170010", class20Query: "金沢市" },
+  "金沢": { officeCode: "170000", class10Code: "170010", class20Query: "金沢市" },
+  matsuyama: { officeCode: "380000", class10Code: "380010", class20Query: "松山市" },
+  kitakyushu: { officeCode: "400000", class10Code: "400020", class20Query: "北九州市" },
+
+  // All remaining prefectures in romaji
+  aomori: { officeCode: "020000" },
+  iwate: { officeCode: "030000" },
+  miyagi: { officeCode: "040000" },
+  akita: { officeCode: "050000" },
+  yamagata: { officeCode: "060000" },
+  fukushima: { officeCode: "070000" },
+  ibaraki: { officeCode: "080000" },
+  tochigi: { officeCode: "090000" },
+  gunma: { officeCode: "100000" },
+  kanagawa: { officeCode: "140000" },
+  niigata: { officeCode: "150000" },
+  toyama: { officeCode: "160000" },
+  ishikawa: { officeCode: "170000" },
+  fukui: { officeCode: "180000" },
+  yamanashi: { officeCode: "190000" },
+  nagano: { officeCode: "200000" },
+  gifu: { officeCode: "210000" },
+  shizuoka: { officeCode: "220000" },
+  aichi: { officeCode: "230000" },
+  mie: { officeCode: "240000" },
+  shiga: { officeCode: "250000" },
+  hyogo: { officeCode: "280000" },
+  nara: { officeCode: "290000" },
+  wakayama: { officeCode: "300000" },
+  tottori: { officeCode: "310000" },
+  shimane: { officeCode: "320000" },
+  okayama: { officeCode: "330000" },
+  yamaguchi: { officeCode: "350000" },
+  tokushima: { officeCode: "360000" },
+  kagawa: { officeCode: "370000" },
+  ehime: { officeCode: "380000" },
+  kochi: { officeCode: "390000" },
+  saga: { officeCode: "410000" },
+  nagasaki: { officeCode: "420000" },
+  kumamoto: { officeCode: "430000" },
+  oita: { officeCode: "440000" },
+  miyazaki: { officeCode: "450000" },
+};
+
+function normalizeQuery(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\u3000/g, " ")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function stripPrefSuffix(name: string): string {
+  if (name.length <= 2) return name;
+  return name.replace(/[都府県]$/, "");
+}
+
+function cleanOfficeName(name: string): string {
+  return name.replace(/（.*?）/g, "").trim();
+}
+
+function getPrimaryClass10(master: JmaAreaMaster, officeCode: string): { code: string; name: string } {
+  const office = master.offices[officeCode];
+  const firstChild = office?.children?.[0];
+  if (firstChild && master.class10s[firstChild]) {
+    return { code: firstChild, name: master.class10s[firstChild].name };
+  }
+  return { code: officeCode, name: office?.name ?? officeCode };
+}
+
+function climbFromClass20(
+  master: JmaAreaMaster,
+  class20Code: string,
+): { officeCode: string; officeName: string; class10Code: string; class10Name: string } | null {
+  const c20 = master.class20s[class20Code];
+  if (!c20?.parent) return null;
+  const c15 = master.class15s[c20.parent];
+  if (!c15?.parent) return null;
+  const c10Code = c15.parent;
+  const c10 = master.class10s[c10Code];
+  if (!c10?.parent) return null;
+  const officeCode = c10.parent;
+  const office = master.offices[officeCode];
+  if (!office) return null;
+  return {
+    officeCode,
+    officeName: office.name,
+    class10Code: c10Code,
+    class10Name: c10.name,
+  };
+}
+
+function buildDisplayName(
+  officeName: string,
+  class10Name: string,
+  class20Name?: string,
+): string {
+  const shortOffice = cleanOfficeName(officeName);
+  const regionLabel =
+    class10Name === shortOffice || class10Name === officeName
+      ? shortOffice
+      : `${shortOffice} ${class10Name}`;
+  if (class20Name) {
+    return `${class20Name}（${regionLabel}）`;
+  }
+  return regionLabel;
+}
+
+function buildResolvedFromOffice(
+  query: string,
+  master: JmaAreaMaster,
+  officeCode: string,
+  preferredClass10?: string,
+  note?: string,
+): ResolvedArea {
+  const office = master.offices[officeCode];
+  const primary =
+    preferredClass10 && master.class10s[preferredClass10]
+      ? { code: preferredClass10, name: master.class10s[preferredClass10].name }
+      : getPrimaryClass10(master, officeCode);
+  const officeName = office?.name ?? officeCode;
+  return {
+    query,
+    officeCode,
+    forecastOfficeCode: toForecastOfficeCode(officeCode),
+    officeName,
+    class10Code: primary.code,
+    class10Name: primary.name,
+    displayName: buildDisplayName(officeName, primary.name),
+    ...(note ? { note } : {}),
+  };
+}
+
+export function resolveArea(master: JmaAreaMaster, rawQuery: string): ResolvedArea {
+  const query = rawQuery.trim();
+  if (!query) {
+    throw new AreaNotFoundError(rawQuery);
+  }
+  const norm = normalizeQuery(query);
+  const compact = norm.replace(/\s+/g, "");
+
+  // 1. Direct JMA code match (office 6-digit, class10 6-digit, class20 7-digit)
+  if (/^\d{6,7}$/.test(compact)) {
+    if (master.offices[compact]) {
+      return buildResolvedFromOffice(query, master, compact);
+    }
+    if (master.class10s[compact]) {
+      const c10 = master.class10s[compact];
+      const officeCode = c10.parent ?? compact;
+      return buildResolvedFromOffice(query, master, officeCode, compact);
+    }
+    if (master.class20s[compact]) {
+      const climbed = climbFromClass20(master, compact);
+      if (climbed) {
+        const c20Name = master.class20s[compact].name;
+        return {
+          query,
+          officeCode: climbed.officeCode,
+          forecastOfficeCode: toForecastOfficeCode(climbed.officeCode),
+          officeName: climbed.officeName,
+          class10Code: climbed.class10Code,
+          class10Name: climbed.class10Name,
+          class20Code: compact,
+          class20Name: c20Name,
+          displayName: buildDisplayName(climbed.officeName, climbed.class10Name, c20Name),
+        };
+      }
+    }
+    throw new AreaNotFoundError(query);
+  }
+
+  // 2. Built-in alias table (romaji, Hokkaido/Okinawa defaults, major cities)
+  const alias = AREA_ALIASES[compact] ?? AREA_ALIASES[norm];
+  if (alias && master.offices[alias.officeCode]) {
+    if (alias.class20Query) {
+      const c20Entry = Object.entries(master.class20s).find(
+        ([, node]) => node.name === alias.class20Query,
+      );
+      if (c20Entry) {
+        const [c20Code, c20Node] = c20Entry;
+        const climbed = climbFromClass20(master, c20Code);
+        if (climbed) {
+          return {
+            query,
+            officeCode: climbed.officeCode,
+            forecastOfficeCode: toForecastOfficeCode(climbed.officeCode),
+            officeName: climbed.officeName,
+            class10Code: climbed.class10Code,
+            class10Name: climbed.class10Name,
+            class20Code: c20Code,
+            class20Name: c20Node.name,
+            displayName: buildDisplayName(climbed.officeName, climbed.class10Name, c20Node.name),
+            ...(alias.note ? { note: alias.note } : {}),
+          };
+        }
+      }
+    }
+    return buildResolvedFromOffice(query, master, alias.officeCode, alias.class10Code, alias.note);
+  }
+
+  // 3. Exact match on offices (with or without 都/府/県, or enName)
+  for (const [code, node] of Object.entries(master.offices)) {
+    const clean = cleanOfficeName(node.name);
+    const stripped = stripPrefSuffix(clean);
+    if (
+      node.name === query ||
+      clean === query ||
+      stripped === query ||
+      (node.enName && node.enName.toLowerCase() === norm)
+    ) {
+      return buildResolvedFromOffice(query, master, code);
+    }
+  }
+
+  // 4. Exact match on class10s (e.g., 東京地方, 小笠原諸島, 伊豆諸島北部, 石狩地方)
+  for (const [code, node] of Object.entries(master.class10s)) {
+    const stripped = node.name.replace(/地方$/, "");
+    if (
+      node.name === query ||
+      (stripped.length >= 2 && stripped === query) ||
+      (node.enName && node.enName.toLowerCase() === norm)
+    ) {
+      const officeCode = node.parent ?? code;
+      return buildResolvedFromOffice(query, master, officeCode, code);
+    }
+  }
+
+  // 5. Exact or suffix-expanded match on class20s (e.g., 台東区, 渋谷区, 広島市西区, 札幌 -> 札幌市)
+  const candidateNames = new Set([query]);
+  if (!/[市区町村]$/.test(query) && !/^[a-z0-9\s-]+$/i.test(query)) {
+    candidateNames.add(`${query}市`);
+    candidateNames.add(`${query}区`);
+    candidateNames.add(`${query}町`);
+    candidateNames.add(`${query}村`);
+  }
+
+  for (const [code, node] of Object.entries(master.class20s)) {
+    if (
+      candidateNames.has(node.name) ||
+      (node.enName && node.enName.toLowerCase() === norm) ||
+      (node.kana && node.kana === query)
+    ) {
+      const climbed = climbFromClass20(master, code);
+      if (climbed) {
+        return {
+          query,
+          officeCode: climbed.officeCode,
+          forecastOfficeCode: toForecastOfficeCode(climbed.officeCode),
+          officeName: climbed.officeName,
+          class10Code: climbed.class10Code,
+          class10Name: climbed.class10Name,
+          class20Code: code,
+          class20Name: node.name,
+          displayName: buildDisplayName(climbed.officeName, climbed.class10Name, node.name),
+        };
+      }
+    }
+  }
+
+  // 6. Prefix match on class20s for ward-split cities (e.g., 広島市 -> 広島市中区..西区, 神戸市, 仙台市, 横浜市)
+  const prefixQueries = [query];
+  if (!/[市区町村]$/.test(query) && !/^[a-z0-9\s-]+$/i.test(query)) {
+    prefixQueries.push(`${query}市`);
+  }
+  for (const pq of prefixQueries) {
+    if (pq.length < 2) continue;
+    const matched = Object.entries(master.class20s).filter(([, node]) =>
+      node.name.startsWith(pq),
+    );
+    if (matched.length > 0) {
+      const [firstCode, firstNode] = matched[0];
+      const climbed = climbFromClass20(master, firstCode);
+      if (climbed) {
+        if (matched.length === 1) {
+          return {
+            query,
+            officeCode: climbed.officeCode,
+            forecastOfficeCode: toForecastOfficeCode(climbed.officeCode),
+            officeName: climbed.officeName,
+            class10Code: climbed.class10Code,
+            class10Name: climbed.class10Name,
+            class20Code: firstCode,
+            class20Name: firstNode.name,
+            displayName: buildDisplayName(climbed.officeName, climbed.class10Name, firstNode.name),
+          };
+        }
+        return {
+          query,
+          officeCode: climbed.officeCode,
+          forecastOfficeCode: toForecastOfficeCode(climbed.officeCode),
+          officeName: climbed.officeName,
+          class10Code: climbed.class10Code,
+          class10Name: climbed.class10Name,
+          matchedClass20Codes: matched.map(([c]) => c),
+          displayName: buildDisplayName(climbed.officeName, climbed.class10Name, pq),
+        };
+      }
+    }
+  }
+
+  // 7. Substring fallback across offices -> class10s -> class20s
+  for (const [code, node] of Object.entries(master.offices)) {
+    if (
+      node.name.includes(query) ||
+      (node.enName && node.enName.toLowerCase().includes(norm))
+    ) {
+      return buildResolvedFromOffice(query, master, code);
+    }
+  }
+
+  for (const [code, node] of Object.entries(master.class10s)) {
+    if (
+      node.name.includes(query) ||
+      (node.enName && node.enName.toLowerCase().includes(norm))
+    ) {
+      const officeCode = node.parent ?? code;
+      return buildResolvedFromOffice(query, master, officeCode, code);
+    }
+  }
+
+  for (const [code, node] of Object.entries(master.class20s)) {
+    if (
+      node.name.includes(query) ||
+      (node.enName && node.enName.toLowerCase().includes(norm)) ||
+      (node.kana && node.kana.includes(query))
+    ) {
+      const climbed = climbFromClass20(master, code);
+      if (climbed) {
+        return {
+          query,
+          officeCode: climbed.officeCode,
+          forecastOfficeCode: toForecastOfficeCode(climbed.officeCode),
+          officeName: climbed.officeName,
+          class10Code: climbed.class10Code,
+          class10Name: climbed.class10Name,
+          class20Code: code,
+          class20Name: node.name,
+          displayName: buildDisplayName(climbed.officeName, climbed.class10Name, node.name),
+        };
+      }
+    }
+  }
+
+  throw new AreaNotFoundError(query);
+}
+
+export function searchAreas(
+  master: JmaAreaMaster,
+  rawQuery?: string,
+  limit = 30,
+): AreaSearchHit[] {
+  const query = rawQuery?.trim() ?? "";
+
+  if (!query) {
+    return Object.entries(master.offices)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, limit)
+      .map(([code, node]) => ({
+        code,
+        name: node.name,
+        enName: node.enName,
+        level: "office" as const,
+        officeCode: code,
+        officeName: node.name,
+      }));
+  }
+
+  const norm = normalizeQuery(query);
+  const compact = norm.replace(/\s+/g, "");
+  const scored: Array<{ score: number; hit: AreaSearchHit }> = [];
+  const seen = new Set<string>();
+
+  const addHit = (score: number, hit: AreaSearchHit) => {
+    const key = `${hit.level}:${hit.code}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    scored.push({ score, hit });
+  };
+
+  // Alias match boost
+  const alias = AREA_ALIASES[compact] ?? AREA_ALIASES[norm];
+  if (alias && master.offices[alias.officeCode]) {
+    const office = master.offices[alias.officeCode];
+    addHit(100, {
+      code: alias.officeCode,
+      name: office.name,
+      enName: office.enName,
+      level: "office",
+      officeCode: alias.officeCode,
+      officeName: office.name,
+    });
+  }
+
+  for (const [code, node] of Object.entries(master.offices)) {
+    const en = node.enName?.toLowerCase() ?? "";
+    const stripped = stripPrefSuffix(cleanOfficeName(node.name));
+    if (code === compact || node.name === query || stripped === query || en === norm) {
+      addHit(95, {
+        code,
+        name: node.name,
+        enName: node.enName,
+        level: "office",
+        officeCode: code,
+        officeName: node.name,
+      });
+    } else if (node.name.includes(query) || en.includes(norm)) {
+      addHit(80, {
+        code,
+        name: node.name,
+        enName: node.enName,
+        level: "office",
+        officeCode: code,
+        officeName: node.name,
+      });
+    }
+  }
+
+  for (const [code, node] of Object.entries(master.class10s)) {
+    const en = node.enName?.toLowerCase() ?? "";
+    const officeCode = node.parent ?? code;
+    const officeName = master.offices[officeCode]?.name ?? officeCode;
+    if (code === compact || node.name === query || en === norm) {
+      addHit(85, {
+        code,
+        name: node.name,
+        enName: node.enName,
+        level: "class10",
+        officeCode,
+        officeName,
+        class10Code: code,
+        class10Name: node.name,
+      });
+    } else if (node.name.includes(query) || en.includes(norm)) {
+      addHit(70, {
+        code,
+        name: node.name,
+        enName: node.enName,
+        level: "class10",
+        officeCode,
+        officeName,
+        class10Code: code,
+        class10Name: node.name,
+      });
+    }
+  }
+
+  for (const [code, node] of Object.entries(master.class20s)) {
+    const en = node.enName?.toLowerCase() ?? "";
+    const kana = node.kana ?? "";
+    let score = 0;
+    if (code === compact || node.name === query || en === norm || kana === query) {
+      score = 90;
+    } else if (node.name.startsWith(query) || en.startsWith(norm)) {
+      score = 65;
+    } else if (node.name.includes(query) || en.includes(norm) || kana.includes(query)) {
+      score = 50;
+    }
+    if (score > 0) {
+      const climbed = climbFromClass20(master, code);
+      if (climbed) {
+        addHit(score, {
+          code,
+          name: node.name,
+          enName: node.enName,
+          level: "class20",
+          officeCode: climbed.officeCode,
+          officeName: climbed.officeName,
+          class10Code: climbed.class10Code,
+          class10Name: climbed.class10Name,
+        });
+      }
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || a.hit.code.localeCompare(b.hit.code))
+    .slice(0, limit)
+    .map((s) => s.hit);
+}
