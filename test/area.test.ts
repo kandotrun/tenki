@@ -125,3 +125,19 @@ describe("searchAreas", () => {
     expect(romaji[0].officeCode).toBe("130000");
   });
 });
+
+describe("JMA codes entered with a Japanese keyboard", () => {
+  it("resolves mixed-width municipality codes without changing the original query", () => {
+    const area = resolveArea(AREA_MASTER_FIXTURE, "１３１ ０60０");
+    expect(area.query).toBe("１３１ ０60０");
+    expect(area.class20Code).toBe("1310600");
+    expect(area.officeCode).toBe("130000");
+  });
+
+  it("finds forecast areas by full-width code in search results", () => {
+    expect(searchAreas(AREA_MASTER_FIXTURE, "１３００４０")[0]).toMatchObject({
+      code: "130040",
+      name: "小笠原諸島",
+    });
+  });
+});
