@@ -627,7 +627,12 @@ export function parseEarthquakes(
   }
 
   return deduped
-    .sort((a, b) => b.time.localeCompare(a.time))
+    .sort((a, b) => {
+      const left = Date.parse(a.time);
+      const right = Date.parse(b.time);
+      if (Number.isNaN(left)) return Number.isNaN(right) ? 0 : 1;
+      return Number.isNaN(right) ? -1 : right - left;
+    })
     .slice(0, limit);
 }
 

@@ -141,3 +141,22 @@ describe("parseEarthquakes & formatEarthquakesMarkdown", () => {
     ]);
   });
 });
+
+it("orders quake reports by instant across JST and UTC before limiting", () => {
+  const base = QUAKE_LIST_FIXTURE[0]!;
+  const items = [
+    { ...base, eid: "early", at: "2026-01-02T00:00:00+09:00" },
+    { ...base, eid: "late", at: "2026-01-01T16:00:00Z" },
+  ];
+  expect(parseEarthquakes(items, { limit: 1 })[0]?.eventId).toBe("late");
+});
+
+it("keeps the input order for simultaneous quakes and puts unknown times last", () => {
+  const base = QUAKE_LIST_FIXTURE[0]!;
+  const items = [
+    { ...base, eid: "unknown", at: "", rdt: "" },
+    { ...base, eid: "utc", at: "2026-01-01T15:00:00Z" },
+    { ...base, eid: "jst", at: "2026-01-02T00:00:00+09:00" },
+  ];
+  expect(parseEarthquakes(items).map((quake) => quake.eventId)).toEqual(["utc", "jst", "unknown"]);
+});
