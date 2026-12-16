@@ -141,3 +141,9 @@ describe("JMA codes entered with a Japanese keyboard", () => {
     });
   });
 });
+
+it("keeps only the highest ranked match when the area limit is one", () => {
+  const matches = searchAreas(AREA_MASTER_FIXTURE, "広島");
+  expect(matches.length).toBeGreaterThan(1);
+  expect(searchAreas(AREA_MASTER_FIXTURE, "広島", 1)).toEqual(matches.slice(0, 1));
+});
