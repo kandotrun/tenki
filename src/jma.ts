@@ -188,7 +188,12 @@ export async function fetchJmaJson<T>(
   }
 
   const text = await res.text();
-  const data = JSON.parse(text) as T;
+  let data: T;
+  try {
+    data = JSON.parse(text) as T;
+  } catch {
+    throw new JmaUpstreamError(502, url, `JMA returned non-JSON response for ${url}`);
+  }
 
   if (edgeCache) {
     try {
