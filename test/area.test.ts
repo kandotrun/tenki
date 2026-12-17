@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AreaNotFoundError, resolveArea, searchAreas } from "../src/area.js";
+import { fetchJmaJson, JmaUpstreamError } from "../src/jma.js";
 import { AREA_MASTER_FIXTURE } from "./fixtures.js";
 
 describe("resolveArea", () => {
@@ -146,4 +147,15 @@ it("keeps only the highest ranked match when the area limit is one", () => {
   const matches = searchAreas(AREA_MASTER_FIXTURE, "広島");
   expect(matches.length).toBeGreaterThan(1);
   expect(searchAreas(AREA_MASTER_FIXTURE, "広島", 1)).toEqual(matches.slice(0, 1));
+});
+
+it("resolves full-width romaji area names and wraps non-JSON JMA responses as JmaUpstreamError", async () => {
+  expect(resolveArea(AREA_MASTER_FIXTURE, "ＴＯＫＹＯ").officeCode).toBe("130000");
+  expect(resolveArea(AREA_MASTER_FIXTURE, "ｈｉｒｏｓｈｉｍａ").officeCode).toBe("340000");
+  expect(searchAreas(AREA_MASTER_FIXTURE, "Ｔｏｋｙｏ", 3)[0]?.officeCode).toBe("130000");
+
+  const htmlFetcher = async () => new Response("<html>Maintenance</html>", { status: 200 });
+  await expect(fetchJmaJson("https://example.invalid/jma.json", 60, htmlFetcher)).rejects.toBeInstanceOf(
+    JmaUpstreamError,
+  );
 });
