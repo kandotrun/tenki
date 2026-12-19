@@ -148,6 +148,8 @@ const AREA_ALIASES: Record<string, AliasTarget> = {
 
 function normalizeQuery(raw: string): string {
   return raw
+    .normalize("NFC")
+    .replace(/[āīūēōĀĪŪĒŌ]/g, (ch) => ch.normalize("NFD").charAt(0))
     .trim()
     .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/\u3000/g, " ")
