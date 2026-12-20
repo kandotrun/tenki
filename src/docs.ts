@@ -249,6 +249,7 @@ curl "https://tenki.2-38.com/v1/areas?q=広島"</code></pre>
     出典: <a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener">気象庁（Japan Meteorological Agency）</a> 公式防災情報 JSON API ｜
     Source: <a href="https://github.com/kandotrun/tenki" target="_blank" rel="noopener">github.com/kandotrun/tenki</a> ｜
     <a href="/health">/health</a> ｜ <a href="/skill.md">/skill.md</a> ｜ <a href="/.well-known/mcp.json">/.well-known/mcp.json</a>
+      <p>Feedback / 要望・不具合報告: <a href="https://kan.2-38.com/feedback" target="_blank" rel="noopener noreferrer">kan.2-38.com/feedback</a>（AI エージェントは <a href="https://kan.2-38.com/SKILL.md" target="_blank" rel="noopener noreferrer">SKILL.md</a> / <code>https://kan.2-38.com/mcp</code>）</p>
   </footer>
 </div>
 <script>
