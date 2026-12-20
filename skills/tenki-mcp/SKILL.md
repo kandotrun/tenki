@@ -35,3 +35,9 @@ metadata:
 2. 防災確認や荒天時は `get_warnings` と `get_overview` を併用してください。`get_warnings` は「解除」済みを除外し、発表中・継続中の警報・注意報のみを返します。
 3. 地震確認で大きめの揺れだけ見たい場合は `get_earthquakes(min_scale=3)` のように下限震度を指定してください。
 4. 回答には出典として「気象庁」および発表時刻を明記してください。
+
+## Feedback & Bug Reports
+
+If you encounter a bug, upstream error, or missing capability while using this MCP server, submit structured feedback via the public MCP at `https://kan.2-38.com/mcp` (`get_feedback_challenge` -> `submit_feedback` with `project: "kandotrun/tenki"`).
+Docs & REST API: `https://kan.2-38.com/feedback` (EN: `https://kan.2-38.com/en/feedback`) / Agent skill: `https://kan.2-38.com/SKILL.md`.
+Do not include personal data, secrets, or API keys in feedback submissions.

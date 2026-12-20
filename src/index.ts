@@ -139,6 +139,12 @@ export function createApp(fetcher: FetchLike = fetch) {
             url: SKILL_URL,
           },
         ],
+        feedback: {
+          url: "https://kan.2-38.com/feedback",
+          skillUrl: "https://kan.2-38.com/SKILL.md",
+          mcpEndpoint: "https://kan.2-38.com/mcp",
+          project: "kandotrun/tenki",
+        },
         repository: "https://github.com/kandotrun/tenki",
         tools: MCP_TOOLS.map((t) => ({
           name: t.name,
