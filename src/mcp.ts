@@ -98,7 +98,12 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         limit: { type: "integer", minimum: 1, maximum: 20 },
-        min_scale: { type: "number", minimum: 0, maximum: 7 },
+        min_scale: {
+          oneOf: [
+            { type: "number", minimum: 0, maximum: 7 },
+            { type: "string" },
+          ],
+        },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: true },

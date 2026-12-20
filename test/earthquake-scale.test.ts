@@ -68,9 +68,35 @@ describe("earthquake minScale / min_scale filtering", () => {
     }
   });
 
+  it("publishes an MCP min_scale schema accepting both 0..7 numbers and scale strings", async () => {
+    const res = await app.request("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      result: {
+        tools: Array<{
+          name: string;
+          inputSchema: { properties?: Record<string, unknown> };
+        }>;
+      };
+    };
+    const eqTool = json.result.tools.find((t) => t.name === "get_earthquakes");
+    expect(eqTool?.inputSchema.properties?.min_scale).toEqual({
+      oneOf: [
+        { type: "number", minimum: 0, maximum: 7 },
+        { type: "string" },
+      ],
+    });
+  });
+
   it("normalizes edge cases in parseMinScale and formatMinScaleLabel safely", () => {
     expect(parseMinScale("5-")).toBe(5);
+    expect(parseMinScale("5\u2212")).toBe(5);
     expect(parseMinScale("5弱")).toBe(5);
+    expect(parseMinScale("震度 5強")).toBe(5.5);
     expect(parseMinScale("6-")).toBe(6);
     expect(parseMinScale("6+")).toBe(6.5);
     expect(parseMinScale("6強")).toBe(6.5);
