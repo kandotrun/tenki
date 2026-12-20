@@ -228,7 +228,47 @@ const SEISMIC_SCALE_VALUES: Record<string, number> = {
 
 export function parseSeismicScale(maxi: string | undefined): number {
   if (!maxi) return 0;
-  return SEISMIC_SCALE_VALUES[maxi.trim()] ?? 0;
+  const trimmed = maxi.trim();
+  return Object.prototype.hasOwnProperty.call(SEISMIC_SCALE_VALUES, trimmed)
+    ? SEISMIC_SCALE_VALUES[trimmed]!
+    : 0;
+}
+
+export function parseMinScale(value: unknown): number {
+  if (value === undefined || value === null || value === "") return 0;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 1) return 0;
+    if (value >= 7) return 7;
+    if (value === 5.5 || value === 6.5) return value;
+    return Math.trunc(value);
+  }
+  if (typeof value !== "string") return 0;
+
+  const normalized = value
+    .trim()
+    .replace(/[０-９＋－．]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/\u2212/g, "-")
+    .replace(/^震度\s*/, "")
+    .trim();
+  if (!normalized) return 0;
+
+  if (Object.prototype.hasOwnProperty.call(SEISMIC_SCALE_VALUES, normalized)) {
+    return SEISMIC_SCALE_VALUES[normalized]!;
+  }
+
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 1) return 0;
+  if (parsed >= 7) return 7;
+  if (parsed === 5.5 || parsed === 6.5) return parsed;
+  return Math.trunc(parsed);
+}
+
+export function formatMinScaleLabel(minScale: number): string {
+  if (minScale === 5) return "5弱";
+  if (minScale === 5.5) return "5強";
+  if (minScale === 6) return "6弱";
+  if (minScale === 6.5) return "6強";
+  return String(minScale);
 }
 
 export function formatSeismicScale(maxi: string | undefined): string {

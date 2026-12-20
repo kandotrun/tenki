@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { AreaNotFoundError, resolveArea, searchAreas } from "./area.js";
+import { parseMinScale } from "./codes.js";
 import { DOCS_HTML } from "./docs.js";
 import {
   ForecastDaysMode,
@@ -233,7 +234,7 @@ export function createApp(fetcher: FetchLike = fetch) {
   app.get("/v1/earthquakes", async (c) => {
     const limit = parseIntParam(c.req.query("limit"), 10, 1, 30);
     const minScaleRaw = c.req.query("minScale") ?? c.req.query("min_scale");
-    const minScale = minScaleRaw ? parseIntParam(minScaleRaw, 0, 1, 7) : 0;
+    const minScale = parseMinScale(minScaleRaw);
 
     const raw = await fetchQuakeList(fetcher);
     const earthquakes = parseEarthquakes(raw, { limit, minScale });

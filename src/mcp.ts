@@ -1,4 +1,5 @@
 import { AreaNotFoundError, resolveArea, searchAreas } from "./area.js";
+import { parseMinScale } from "./codes.js";
 import {
   ForecastDaysMode,
   formatAreasMarkdown,
@@ -97,7 +98,7 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         limit: { type: "integer", minimum: 1, maximum: 20 },
-        min_scale: { type: "integer", minimum: 1, maximum: 7 },
+        min_scale: { type: "number", minimum: 0, maximum: 7 },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -233,10 +234,7 @@ async function callTool(
 
       case "get_earthquakes": {
         const limit = clampInt(args.limit, 5, 1, 20);
-        const minScale =
-          args.min_scale !== undefined && args.min_scale !== null
-            ? clampInt(args.min_scale, 1, 1, 7)
-            : 0;
+        const minScale = parseMinScale(args.min_scale);
         const raw = await fetchQuakeList(fetcher);
         const parsed = parseEarthquakes(raw, { limit, minScale });
         return toolText(formatEarthquakesMarkdown(parsed, minScale));
