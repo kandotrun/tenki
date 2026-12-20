@@ -2,6 +2,7 @@ import { AreaSearchHit, ResolvedArea } from "./area.js";
 import {
   decodeWarningCode,
   decodeWeatherCode,
+  formatMinScaleLabel,
   formatSeismicScale,
   isActiveWarningStatus,
   meetsMinScale,
@@ -640,7 +641,8 @@ export function formatEarthquakesMarkdown(
   quakes: ParsedEarthquake[],
   minScale?: number,
 ): string {
-  const filterNote = minScale && minScale > 0 ? `・震度${minScale}以上` : "";
+  const filterNote =
+    minScale && minScale > 0 ? `・震度${formatMinScaleLabel(minScale)}以上` : "";
   const lines: string[] = [
     `# 最新の地震情報（気象庁${filterNote}・${quakes.length}件）`,
   ];
