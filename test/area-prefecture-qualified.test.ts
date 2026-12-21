@@ -25,6 +25,13 @@ describe("prefecture-qualified and spaced Japanese area queries", () => {
 
     const searchHits = searchAreas(AREA_MASTER_FIXTURE, "広島市　西区", 5);
     expect(searchHits[0]?.code).toBe("3410400");
+
+    // Spaced municipality sharing its prefix with a short prefecture name must stay intact
+    const spacedCity = resolveArea(AREA_MASTER_FIXTURE, "広島 市");
+    expect(spacedCity.officeCode).toBe("340000");
+    expect(spacedCity.matchedClass20Codes).toEqual(["3410100", "3410400"]);
+    const spacedCitySearch = searchAreas(AREA_MASTER_FIXTURE, "広島 市", 10);
+    expect(spacedCitySearch.map((h) => h.code)).toEqual(["3410100", "3410400"]);
   });
 
   it("resolves prefecture-qualified municipalities and sub-regions across single- and multi-office prefectures", () => {
@@ -79,6 +86,10 @@ describe("prefecture-qualified and spaced Japanese area queries", () => {
 
     expect(resolveArea(AREA_MASTER_FIXTURE, "沖縄県八重山")).toMatchObject({
       officeCode: "474000",
+    });
+    expect(searchAreas(AREA_MASTER_FIXTURE, "沖縄県八重山", 5)[0]).toMatchObject({
+      code: "474000",
+      level: "office",
     });
 
     // Exact office names starting with a prefecture name and spaced prefecture names must stay intact

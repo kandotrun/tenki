@@ -278,6 +278,30 @@ function buildPrefectureOfficeMap(master: JmaAreaMaster): {
   return { full, short };
 }
 
+function hasCompactedDirectAreaMatch(master: JmaAreaMaster, jaCompact: string): boolean {
+  for (const node of Object.values(master.offices)) {
+    if (node.name === jaCompact || cleanOfficeName(node.name) === jaCompact) {
+      return true;
+    }
+  }
+  for (const node of Object.values(master.class10s)) {
+    const stripped = node.name.replace(/地方$/, "");
+    if (node.name === jaCompact || (stripped.length >= 2 && stripped === jaCompact)) {
+      return true;
+    }
+  }
+  for (const node of Object.values(master.class20s)) {
+    if (
+      node.name === jaCompact ||
+      (node.kana && node.kana === jaCompact) ||
+      (jaCompact.length >= 2 && node.name.startsWith(jaCompact))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function extractPrefectureScope(
   master: JmaAreaMaster,
   query: string,
@@ -306,17 +330,18 @@ function extractPrefectureScope(
     }
   }
 
-  // 2. Whitespace-separated short prefecture + sub-area (e.g. 広島 府中市, 東京 渋谷区)
+  // 2. Whitespace-separated short prefecture + sub-area (e.g. 広島 府中市, 東京 渋谷区),
+  //    but only when the compacted query is not itself a valid municipality/region (e.g. "広島 市" -> "広島市").
   const tokens = query
     .replace(/\u3000/g, " ")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (tokens.length >= 2) {
+  if (tokens.length >= 2 && !hasCompactedDirectAreaMatch(master, jaCompact)) {
     const head = tokens[0]!;
     const officeCodes = full.get(head) ?? short.get(head);
     const remainder = tokens.slice(1).join("");
-    if (officeCodes && remainder.length > 0) {
+    if (officeCodes && remainder.length > 0 && !/^[都府県市区町村]$/.test(remainder)) {
       return { officeCodes, remainder };
     }
   }
@@ -745,29 +770,39 @@ export function searchAreas(
         officeName: office.name,
       });
     }
+  }
 
-    for (const [code, node] of Object.entries(master.offices)) {
-      const en = node.enName?.toLowerCase() ?? "";
-      const stripped = stripPrefSuffix(cleanOfficeName(node.name));
-      if (code === compact || node.name === effectiveJa || stripped === effectiveJa || en === effectiveNorm) {
-        addHit(95, {
-          code,
-          name: node.name,
-          enName: node.enName,
-          level: "office",
-          officeCode: code,
-          officeName: node.name,
-        });
-      } else if (node.name.includes(effectiveJa) || en.includes(effectiveNorm)) {
-        addHit(80, {
-          code,
-          name: node.name,
-          enName: node.enName,
-          level: "office",
-          officeCode: code,
-          officeName: node.name,
-        });
-      }
+  for (const [code, node] of Object.entries(master.offices)) {
+    if (scopedOffices && !scopedOffices.has(code)) continue;
+    const en = node.enName?.toLowerCase() ?? "";
+    const clean = cleanOfficeName(node.name);
+    const stripped = stripPrefSuffix(clean);
+    const strippedRegion = clean.replace(/地方$/, "");
+    if (
+      code === compact ||
+      node.name === effectiveJa ||
+      clean === effectiveJa ||
+      stripped === effectiveJa ||
+      (strippedRegion.length >= 2 && strippedRegion === effectiveJa) ||
+      en === effectiveNorm
+    ) {
+      addHit(95, {
+        code,
+        name: node.name,
+        enName: node.enName,
+        level: "office",
+        officeCode: code,
+        officeName: node.name,
+      });
+    } else if (node.name.includes(effectiveJa) || en.includes(effectiveNorm)) {
+      addHit(80, {
+        code,
+        name: node.name,
+        enName: node.enName,
+        level: "office",
+        officeCode: code,
+        officeName: node.name,
+      });
     }
   }
 
