@@ -149,5 +149,64 @@ describe("JST normalization for timezone-aware JMA timestamps", () => {
     const md = formatEarthquakesMarkdown(invalidDateQuakes);
     expect(md).toContain("1/2 09:15 | 茨城県沖");
     expect(md).not.toContain("3/2 ");
+    // Invalid calendar date sorts after valid timestamps instead of rolling over to March 2.
+    expect(invalidDateQuakes.map((q) => q.eventId)).toEqual(["local-no-tz", "bad-feb30"]);
+  });
+
+  it("rejects invalid calendar dates in forecast date fallback without fabricating a weekday", () => {
+    const resolved = resolveArea(AREA_MASTER_FIXTURE, "東京");
+    const badDateForecast: JmaForecastResponse = [
+      {
+        publishingOffice: "気象庁",
+        reportDatetime: "2026-02-28T02:00:00Z",
+        timeSeries: [
+          {
+            timeDefines: ["2026-02-30T10:00:00Z", "2026-03-01T00:00:00+09:00"],
+            areas: [
+              {
+                area: { name: "東京地方", code: "130010" },
+                weatherCodes: ["100", "200"],
+                weathers: ["晴れ", "くもり"],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        ...FORECAST_130000_FIXTURE[1]!,
+        timeSeries: [
+          {
+            timeDefines: ["2026-02-30", "2026-03-01"],
+            areas: [
+              {
+                area: { name: "東京地方", code: "130010" },
+                weatherCodes: ["100", "200"],
+                pops: ["10", "20"],
+                reliabilities: ["", "A"],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const parsed = parseForecast(resolved, badDateForecast);
+    const md = formatForecastMarkdown(parsed, "all");
+    expect(md).toContain("- 2026-02-30: 晴れ");
+    expect(md).not.toContain("2/30(");
+    expect(md).toContain("- 3/1(日): くもり");
+  });
+
+  it("sorts mixed offsetless JST and explicit UTC earthquake timestamps consistently", () => {
+    const base = QUAKE_LIST_FIXTURE[0]!;
+    const quakes = parseEarthquakes([
+      { ...base, eid: "offsetless-0900-jst", at: "2026-01-02T09:00:00", anm: "千葉県沖", maxi: "2", mag: "3.1" },
+      { ...base, eid: "utc-0100-is-1000-jst", at: "2026-01-02T01:00:00Z", anm: "宮城県沖", maxi: "3", mag: "4.0" },
+    ]);
+
+    expect(quakes.map((q) => q.eventId)).toEqual(["utc-0100-is-1000-jst", "offsetless-0900-jst"]);
+    const lines = formatEarthquakesMarkdown(quakes).split("\n");
+    expect(lines[1]).toContain("- 1/2 10:00 | 宮城県沖");
+    expect(lines[2]).toContain("- 1/2 09:00 | 千葉県沖");
   });
 });

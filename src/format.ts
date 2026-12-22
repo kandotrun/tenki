@@ -109,11 +109,22 @@ interface JstDateTimeParts {
   day: number;
   hour: number;
   minute: number;
+  epochMs: number;
 }
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const ISO_DATETIME_RE =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() + 1 === month &&
+    probe.getUTCDate() === day
+  );
+}
 
 function parseIsoToJstParts(iso: string): JstDateTimeParts | null {
   const m = iso.match(ISO_DATETIME_RE);
@@ -124,23 +135,16 @@ function parseIsoToJstParts(iso: string): JstDateTimeParts | null {
   const hour = Number(m[4]);
   const minute = Number(m[5]);
   const second = m[6] ? Number(m[6]) : 0;
-  const tz = m[7];
+  const ms = m[7] ? Number(m[7].slice(0, 3).padEnd(3, "0")) : 0;
+  const tz = m[8];
 
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   if (hour > 23 || minute > 59 || second > 59) return null;
-
-  const probe = new Date(Date.UTC(year, month - 1, day));
-  if (
-    probe.getUTCFullYear() !== year ||
-    probe.getUTCMonth() + 1 !== month ||
-    probe.getUTCDate() !== day
-  ) {
-    return null;
-  }
+  if (!isValidCalendarDate(year, month, day)) return null;
 
   // Offsetless JMA timestamps and +09:00/+0900 are already in JST.
   if (!tz || tz === "+09:00" || tz === "+0900") {
-    return { year, month, day, hour, minute };
+    const epochMs = Date.UTC(year, month - 1, day, hour, minute, second, ms) - JST_OFFSET_MS;
+    return { year, month, day, hour, minute, epochMs };
   }
 
   let offsetMinutes = 0;
@@ -154,7 +158,7 @@ function parseIsoToJstParts(iso: string): JstDateTimeParts | null {
   }
 
   const utcMs =
-    Date.UTC(year, month - 1, day, hour, minute, second) - offsetMinutes * 60 * 1000;
+    Date.UTC(year, month - 1, day, hour, minute, second, ms) - offsetMinutes * 60 * 1000;
   const jst = new Date(utcMs + JST_OFFSET_MS);
   return {
     year: jst.getUTCFullYear(),
@@ -162,7 +166,15 @@ function parseIsoToJstParts(iso: string): JstDateTimeParts | null {
     day: jst.getUTCDate(),
     hour: jst.getUTCHours(),
     minute: jst.getUTCMinutes(),
+    epochMs: utcMs,
   };
+}
+
+function parseJmaTimestampMs(iso: string): number {
+  const jst = parseIsoToJstParts(iso);
+  if (jst) return jst.epochMs;
+  if (ISO_DATETIME_RE.test(iso)) return Number.NaN;
+  return Date.parse(iso);
 }
 
 function formatDateMd(iso: string): string {
@@ -174,10 +186,13 @@ function formatDateMd(iso: string): string {
   }
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return iso;
-  const [, y, mo, d] = m;
-  const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (!isValidCalendarDate(year, month, day)) return iso;
+  const dt = new Date(Date.UTC(year, month - 1, day));
   const wd = WEEKDAYS_JA[dt.getUTCDay()];
-  return `${Number(mo)}/${Number(d)}(${wd})`;
+  return `${month}/${day}(${wd})`;
 }
 
 function formatReportDatetime(iso: string): string {
@@ -711,8 +726,8 @@ export function parseEarthquakes(
 
   return deduped
     .sort((a, b) => {
-      const left = Date.parse(a.time);
-      const right = Date.parse(b.time);
+      const left = parseJmaTimestampMs(a.time);
+      const right = parseJmaTimestampMs(b.time);
       if (Number.isNaN(left)) return Number.isNaN(right) ? 0 : 1;
       return Number.isNaN(right) ? -1 : right - left;
     })
