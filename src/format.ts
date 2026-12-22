@@ -103,7 +103,75 @@ function compactJmaText(text: string | undefined): string {
   return text.replace(/[\u3000\s]+/g, " ").trim();
 }
 
+interface JstDateTimeParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
+
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const ISO_DATETIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
+function parseIsoToJstParts(iso: string): JstDateTimeParts | null {
+  const m = iso.match(ISO_DATETIME_RE);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = m[6] ? Number(m[6]) : 0;
+  const tz = m[7];
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() + 1 !== month ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  // Offsetless JMA timestamps and +09:00/+0900 are already in JST.
+  if (!tz || tz === "+09:00" || tz === "+0900") {
+    return { year, month, day, hour, minute };
+  }
+
+  let offsetMinutes = 0;
+  if (tz.toUpperCase() !== "Z") {
+    const sign = tz[0] === "-" ? -1 : 1;
+    const digits = tz.slice(1).replace(":", "");
+    const oh = Number(digits.slice(0, 2));
+    const om = Number(digits.slice(2, 4));
+    if (oh > 23 || om > 59) return null;
+    offsetMinutes = sign * (oh * 60 + om);
+  }
+
+  const utcMs =
+    Date.UTC(year, month - 1, day, hour, minute, second) - offsetMinutes * 60 * 1000;
+  const jst = new Date(utcMs + JST_OFFSET_MS);
+  return {
+    year: jst.getUTCFullYear(),
+    month: jst.getUTCMonth() + 1,
+    day: jst.getUTCDate(),
+    hour: jst.getUTCHours(),
+    minute: jst.getUTCMinutes(),
+  };
+}
+
 function formatDateMd(iso: string): string {
+  const jst = parseIsoToJstParts(iso);
+  if (jst) {
+    const dt = new Date(Date.UTC(jst.year, jst.month - 1, jst.day));
+    const wd = WEEKDAYS_JA[dt.getUTCDay()];
+    return `${jst.month}/${jst.day}(${wd})`;
+  }
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return iso;
   const [, y, mo, d] = m;
@@ -113,18 +181,32 @@ function formatDateMd(iso: string): string {
 }
 
 function formatReportDatetime(iso: string): string {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
-  if (!m) return iso;
-  return `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}`;
+  const jst = parseIsoToJstParts(iso);
+  if (!jst) return iso;
+  const hh = String(jst.hour).padStart(2, "0");
+  const mm = String(jst.minute).padStart(2, "0");
+  return `${jst.month}/${jst.day} ${hh}:${mm}`;
 }
 
 function extractDateKey(iso: string): string {
+  const jst = parseIsoToJstParts(iso);
+  if (jst) {
+    return `${String(jst.year).padStart(4, "0")}-${String(jst.month).padStart(2, "0")}-${String(jst.day).padStart(2, "0")}`;
+  }
   return iso.slice(0, 10);
 }
 
 function extractHourLabel(iso: string): string {
+  const jst = parseIsoToJstParts(iso);
+  if (jst) return `${jst.hour}時`;
   const m = iso.match(/T(\d{2}):/);
   return m ? `${Number(m[1])}時` : iso;
+}
+
+function extractHour2(iso: string): string {
+  const jst = parseIsoToJstParts(iso);
+  if (jst) return String(jst.hour).padStart(2, "0");
+  return iso.slice(11, 13);
 }
 
 function parseShortTermTemps(
@@ -137,7 +219,7 @@ function parseShortTermTemps(
     const val = temps[i]?.trim();
     if (!val) continue;
     const dateKey = extractDateKey(timeDefines[i]);
-    const hour = timeDefines[i].slice(11, 13);
+    const hour = extractHour2(timeDefines[i]);
     const list = byDate.get(dateKey) ?? [];
     list.push({ hour, value: val });
     byDate.set(dateKey, list);
