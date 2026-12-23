@@ -176,18 +176,30 @@ export async function fetchJmaJson<T>(
     }
   }
 
-  const res = await fetcher(url, {
-    headers: {
-      Accept: "application/json",
-      "User-Agent": "tenki.2-38.com (Cloudflare Workers JMA API wrapper)",
-    },
-  });
+  // Transport-level failures (DNS, connection reset, dropped body) reject instead of
+  // returning a Response; surface them as a 502 upstream error rather than a raw 500.
+  let res: Response;
+  try {
+    res = await fetcher(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "tenki.2-38.com (Cloudflare Workers JMA API wrapper)",
+      },
+    });
+  } catch {
+    throw new JmaUpstreamError(502, url, `Could not reach JMA for ${url}`);
+  }
 
   if (!res.ok) {
     throw new JmaUpstreamError(res.status, url);
   }
 
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch {
+    throw new JmaUpstreamError(502, url, `Failed to read JMA response body for ${url}`);
+  }
   let data: T;
   try {
     data = JSON.parse(text) as T;
